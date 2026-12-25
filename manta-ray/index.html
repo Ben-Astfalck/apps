@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Manta ray 3D model</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Manta ray"><meta name="theme-color" content="#2a9dbd">
+<style>
+@font-face{font-family:Gabarito;font-weight:500;font-display:swap;src:url(gabarito-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Gabarito;font-weight:700;font-display:swap;src:url(gabarito-latin-700-normal.woff2) format('woff2')}
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color:#f0fbff;font:500 16px/1.4 Gabarito,"Trebuchet MS",sans-serif;background:#063452 linear-gradient(#2a9dbd,#0f6590 38%,#063452 75%,#042238)}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+canvas:active{cursor:grabbing}
+header{position:fixed;z-index:1;top:18px;left:20px;right:20px;pointer-events:none;text-shadow:0 1px 8px #04304c}
+h1{margin:0;font-size:36px;line-height:1.05;font-weight:700}
+p{margin:6px 0 0}
+#off{font-size:14px;margin-top:2px}
+nav{position:fixed;z-index:1;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:0 8px;pointer-events:none}
+button{pointer-events:auto;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#032238cc;color:inherit;font:inherit;cursor:pointer}
+button:hover{background:#0b4a6e}
+button:focus-visible,canvas:focus-visible{outline:3px solid #ffe08a}
+</style></head><body>
+<header><h1>Manta ray</h1><p id="msg">Loading the model…</p><p id="off" role="status"></p></header>
+<canvas id="c" tabindex="0" role="img" aria-label="Still 3D manta ray. Arrow keys rotate, plus and minus zoom."></canvas>
+<nav><button data-v="start">Angle</button><button data-v="top">Top</button><button data-v="under">Below</button><button data-v="front">Front</button><button data-v="side">Side</button></nav>
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="mesh.js"></script>
+<script src="skin.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), T=window.THREE;
+const start=async()=>{
+const cv=$('c'), R=new T.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2)); R.outputEncoding=T.sRGBEncoding;
+R.toneMapping=T.ACESFilmicToneMapping; R.toneMappingExposure=1.05;
+R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap;
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(34,1,.05,80);
+const ctl=new T.OrbitControls(cam,cv);
+ctl.enableDamping=true; ctl.dampingFactor=.08; ctl.enablePan=true; ctl.screenSpacePanning=true; ctl.touches={ONE:T.TOUCH.ROTATE,TWO:T.TOUCH.DOLLY_PAN}; ctl.minDistance=1.6; ctl.maxDistance=20; const home=new T.Vector3(0,.05,-.45); ctl.target.copy(home);
+
+// Water all around: bright surface overhead, dark depth below
+const WATER=`varying vec3 vD;
+float h1(vec2 p){p=fract(p*vec2(123.34,345.45));p+=dot(p,p+34.35);return fract(p.x*p.y);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+void main(){vec3 d=normalize(vD);float y=d.y;
+ vec3 c=mix(vec3(.002,.018,.045),vec3(.006,.085,.17),smoothstep(-1.,.05,y));
+ c=mix(c,vec3(.03,.27,.40),smoothstep(-.05,.65,y));
+ vec2 s=d.xz/max(y,.08); vec2 q=s*5.+1.5*vec2(ns(s*4.),ns(s*4.+9.)); float w=pow(1.-abs(2.*ns(q)-1.),2.)+.6*pow(1.-abs(2.*ns(q*2.3+5.)-1.),2.);
+ float sun=exp(-dot(s-vec2(.18,.2),s-vec2(.18,.2))*5.);
+ c+=smoothstep(.35,1.,y)*(vec3(.01,.08,.10)*w*.25+vec3(.16,.38,.38)*sun*(.7+w*.2))*GAIN;
+ vec2 a=normalize(d.xz-vec2(.18,.2)*y); float ray=ns(a*4.+9.)*ns(a*10.+5.);
+ c+=vec3(.05,.2,.24)*ray*smoothstep(-.35,.7,y)*(1.-smoothstep(.75,1.,y))*.6;
+ gl_FragColor=vec4(c,1.);
+ #include <tonemapping_fragment>
+ #include <encodings_fragment>
+}`;
+const sky=(gain,tm)=>new T.Mesh(new T.SphereGeometry(40,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,toneMapped:tm,
+  vertexShader:'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:WATER.replace('GAIN',gain)}));
+const bg=sky('1.',true); scene.add(bg);
+const es=new T.Scene(); es.add(sky('3.5',false));
+const pm=new T.PMREMGenerator(R); scene.environment=pm.fromScene(es,.02).texture;
+
+const sun=new T.DirectionalLight(0xeafcff,1.15); sun.position.set(1.6,7,2.2); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-3,right:3,top:3,bottom:-3,near:1,far:14}); sun.shadow.normalBias=.025; sun.shadow.radius=5; scene.add(sun);
+scene.add(new T.HemisphereLight(0x9fdcf0,0xc6ebf4,.38));
+const lamp=new T.PointLight(0xe8f7ff,.24,0,0); lamp.position.set(.6,.8,0); cam.add(lamp); scene.add(cam);
+scene.fog=new T.FogExp2(0x0b5674,.028);
+
+// Sculpted mesh and painted skin
+const raw=(s,A)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new A(u.buffer)};
+const M=window.MESH, g=new T.BufferGeometry();
+g.setAttribute('position',new T.BufferAttribute(Float32Array.from(raw(M.pos,Int16Array),v=>v/32767*M.scale),3));
+g.setAttribute('normal',new T.BufferAttribute(Float32Array.from(raw(M.nor,Int8Array),v=>v/127),3));
+g.setAttribute('uv',new T.BufferAttribute(raw(M.uv,Uint16Array),2,true));
+g.setAttribute('info',new T.BufferAttribute(raw(M.info,Uint8Array),4,true));
+g.setIndex(new T.BufferAttribute(raw(M.idx,Uint16Array),1));
+const img=s=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const t=new T.Texture(i);t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.needsUpdate=true;ok(t)};i.onerror=no;i.src=s});
+const [col,bump]=await Promise.all([img(window.SKIN.col),img(window.SKIN.bump)]); col.encoding=T.sRGBEncoding;
+const skin=new T.MeshPhysicalMaterial({map:col,bumpMap:bump,bumpScale:.012,specularIntensity:.7,roughness:.6,clearcoat:.1,clearcoatRoughness:.4,envMapIntensity:.7});
+skin.onBeforeCompile=s=>{
+  s.vertexShader='attribute vec4 info;varying vec4 vI;varying vec3 vW;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvI=info;vW=position;');
+  s.fragmentShader=s.fragmentShader
+  .replace('#include <common>',`#include <common>
+varying vec4 vI;varying vec3 vW;
+float h1(vec2 p){p=fract(p*vec2(123.34,345.45));p+=dot(p,p+34.35);return fract(p.x*p.y);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+vec4 atlas(sampler2D t,vec2 u){float k=smoothstep(.35,.65,vI.x);return mix(texture2D(t,vec2(u.x,u.y*.496+.002)),texture2D(t,vec2(u.x,u.y*.496+.502)),k);}`)
+  .replace('#include <map_fragment>',`diffuseColor.rgb*=atlas(map,vUv).rgb;
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.026,.03),vI.z*.93);`)
+  .replace('#include <bumpmap_pars_fragment>',T.ShaderChunk.bumpmap_pars_fragment.replace(/texture2D\( bumpMap, /g,'atlas(bumpMap, ').replace(/bumpScale \*/g,'bumpScale * vI.w *'))
+  .replace('#include <aomap_fragment>',`float ao=mix(.12,1.,vI.y); reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao*ao; reflectedLight.directDiffuse*=mix(.45,1.,vI.y);
+  vec2 q=vW.xz*2.1-vW.y*vec2(.4,.6); q+=.55*vec2(ns(q*1.3),ns(q*1.3+9.)); float ca=pow(1.-abs(2.*ns(q*1.5)-1.),3.)+.5*pow(1.-abs(2.*ns(q*2.7+4.)-1.),3.);
+  reflectedLight.directDiffuse*=1.+(ca*.75-.3)*smoothstep(.0,.5,vI.x);`)};
+const body=new T.Mesh(g,skin); body.castShadow=body.receiveShadow=true; scene.add(body);
+const ball=(r,x,y,z,m)=>{const o=new T.Mesh(new T.SphereGeometry(r,40,28),new T.MeshPhysicalMaterial(m));o.position.set(x,y,z);scene.add(o)};
+const EX=.503;
+for(const s of[-1,1]){
+  ball(.037,EX*s,.011,.80,{color:0x070504,roughness:.3,clearcoat:.5,clearcoatRoughness:.08,envMapIntensity:.16});
+  ball(.0265,(EX+.0125)*s,.012,.802,{color:0x010101,roughness:.1,envMapIntensity:.16});
+}
+
+// Views: draws only when something changes
+const dirs={top:[0,1,-.001],under:[0,-1,.001],front:[0,.1,1],side:[1,.1,.05],start:[.72,.46,1]};
+let fly=null, fit=8, touched=false, last=0, queued=false;
+const pose=v=>new T.Vector3(...dirs[v]).normalize().multiplyScalar(fit*(v==='start'?(cam.aspect<1?.97:.86):v==='top'||v==='under'?1:cam.aspect<1?1:.88)).add(home);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const ask=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{touched=true;
+  const sp=new T.Spherical().setFromVector3(cam.position.clone().sub(ctl.target)),to=new T.Spherical().setFromVector3(pose(b.dataset.v).sub(home));
+  if(b.dataset.v==='under')to.theta=0; if(b.dataset.v==='top')to.theta=Math.PI;
+  to.theta=sp.theta+Math.atan2(Math.sin(to.theta-sp.theta),Math.cos(to.theta-sp.theta)); fly={a:sp,b:to,from:ctl.target.clone(),t:calm?1:0};last=0;ask()});
+const stop=()=>{touched=true;fly=null}; cv.addEventListener('pointerdown',stop); cv.addEventListener('wheel',stop,{passive:true});
+cv.addEventListener('keydown',e=>{const k={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,-.12],ArrowDown:[0,.12],'+':[0,0,.9],'=':[0,0,.9],'-':[0,0,1.1]}[e.key];if(!k)return;
+  e.preventDefault();stop();const s=new T.Spherical().setFromVector3(cam.position.clone().sub(ctl.target));s.theta+=k[0];s.phi+=k[1];s.radius=Math.min(20,Math.max(1.6,s.radius*(k[2]||1)));s.makeSafe();cam.position.setFromSpherical(s).add(ctl.target);ask()});
+function draw(t){queued=false;const dt=last?Math.min(.05,(t-last)/1000):.016;last=t;
+  if(fly){fly.t=Math.min(1,fly.t+dt/.8);const e=fly.t*fly.t*(3-2*fly.t),m=k=>fly.a[k]+(fly.b[k]-fly.a[k])*e; ctl.target.lerpVectors(fly.from,home,e);
+    cam.position.setFromSpherical(new T.Spherical(m('radius'),m('phi'),m('theta'))).add(ctl.target);if(fly.t>=1)fly=null;ask()}
+  ctl.update();R.render(scene,cam)}
+ctl.addEventListener('change',ask);
+// A phone can drop the 3D view in the background: redraw or rebuild on return
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ask()});
+cv.addEventListener('webglcontextrestored',()=>location.reload());
+function size(){const w=innerWidth,h=innerHeight||1;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+  const half=Math.tan(cam.fov*Math.PI/360),old=fit;fit=Math.min(18,Math.max(2.35/(half*cam.aspect),2.75/half));
+  if(!touched)cam.position.copy(pose('start'));else cam.position.sub(ctl.target).multiplyScalar(fit/old).add(ctl.target);
+  R.shadowMap.autoUpdate=false;R.shadowMap.needsUpdate=true;draw(0)}
+addEventListener('resize',size);size();
+$('msg').textContent=matchMedia('(pointer:coarse)').matches?'One finger rotates, two fingers move, pinch zooms':'Drag to rotate, right-drag to move, scroll to zoom';
+// Any exact camera position, for checking the model
+window.look=(p,t)=>{touched=true;fly=null;const o=ctl.target.clone();if(t)ctl.target.set(...t);cam.position.set(...p);ctl.enableDamping=false;ctl.update();R.render(scene,cam);ctl.enableDamping=true;ctl.target.copy(o)};
+window.shot=v=>{touched=true;const p=pose(v);look([p.x,p.y,p.z])};
+};
+const fail=e=>{console.error(e);$('msg').textContent="The 3D view couldn't start on this device. Try another browser."};
+if(window.THREE&&THREE.OrbitControls&&window.MESH&&window.SKIN)start().catch(fail);else fail('missing file');
+
+// Offline copy, kept by sw.js
+const say=t=>$('off').textContent=t, sw=navigator.serviceWorker;
+if(!sw)say('This browser cannot save the app for offline use');
+else{
+  sw.addEventListener('message',e=>{const m=e.data;if(m.n!=null)say(`Saving for offline: ${m.n} of ${m.of}`);if(m.ok)say('Ready to use offline');if(m.bad)say('Offline copy incomplete. Reopen with a signal')});
+  sw.register('sw.js').then(()=>sw.ready).then(r=>r.active.postMessage('check')).catch(()=>{if(sw.controller)sw.controller.postMessage('check');else say('Offline copy not saved. Reopen with a signal')});
+  navigator.storage?.persist?.().catch(()=>{});
+}
+}
+</script></body></html>
